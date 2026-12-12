@@ -10,7 +10,7 @@ copyright = "2021-2026, Sayan Adhikari and PPDyn contributors"
 try:
     from ppdyn import __version__ as release
 except Exception:  # docs build without the compiled deps
-    release = "2.0.0"
+    release = "2.0.1"
 version = release
 
 extensions = ["myst_parser"]

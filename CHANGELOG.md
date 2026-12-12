@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.1 (2026-12-12)
 
 ### Fixed
 * Cell list: a grain exactly on an upper non-periodic wall (for example one stuck on an absorbing face with `neutralize = false`) was wrapped into the first cell at the opposite wall, so its neighbours felt no force from it and it took part in no collisions. Non-periodic axes now clamp to the edge cell instead of wrapping ([#32](https://github.com/sayanadhikari/PPDyn/issues/32), reported by @rcgiri-physics). `kernels.build_cells` takes the periodic flags as a new last argument.
