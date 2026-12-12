@@ -361,3 +361,59 @@ def test_epstein_rate():
     m = 1510 * 4 / 3 * math.pi * r ** 3
     g = epstein_gamma(r, m, 30.0, 300.0, 39.95, 1.44)
     assert 40 < g < 60
+
+
+# ----------------------------------------------------------------------
+# issue #32: a grain exactly on an upper non-periodic wall must stay in the
+# edge cell next to that wall, not wrap into cell 0
+def _cells_vs_direct(pos, state, periodic, lo, L, nc, kappa=0.7, rc=4.0, reach=2):
+    q = np.ones(len(pos))
+    f_dir = np.zeros((len(pos), 3)); f_cell = np.zeros((len(pos), 3)); pe = np.zeros(len(pos))
+    kernels.pair_direct(pos, q, state, f_dir, pe, kappa, rc, L, periodic)
+    start, order = kernels.build_cells(pos, state, lo, L, nc, periodic)
+    kernels.pair_cells(pos, q, state, f_cell, pe, kappa, rc, lo, L, periodic, nc, reach, start, order)
+    return f_dir, f_cell
+
+
+def test_issue_32_stuck_grain_on_upper_wall():
+    lo = np.full(3, -20.0); L = np.full(3, 40.0)
+    nc = np.full(3, 20, np.int64)
+    expected = (1 + 0.7) * math.exp(-0.7)
+    for periodic in (np.zeros(3, np.int64), np.array([0, 1, 1], np.int64)):   # walls on x
+        for wall in (20.0, -20.0):
+            pos = np.array([[wall, 0.0, 0.0], [wall - np.sign(wall), 0.0, 0.0]])
+            state = np.array([kernels.STUCK, kernels.ACTIVE], dtype=np.int8)
+            f_dir, f_cell = _cells_vs_direct(pos, state, periodic, lo, L, nc)
+            assert np.isclose(abs(f_cell[1, 0]), expected)
+            assert np.allclose(f_cell, f_dir)
+
+
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_cells_match_direct_with_grains_on_every_wall(axis):
+    """Grains exactly on both faces of a walled axis, with neighbours just inside."""
+    rng = np.random.default_rng(axis)
+    lo = np.array([-10.0, -12.0, -8.0]); L = np.array([20.0, 24.0, 16.0])
+    periodic = np.ones(3, np.int64); periodic[axis] = 0
+    nc = np.maximum((L / 2.0).astype(np.int64), 1)
+    pos = lo + rng.random((400, 3)) * L
+    pos[:40, axis] = lo[axis] + L[axis]         # on the upper wall
+    pos[40:80, axis] = lo[axis]                 # on the lower wall
+    pos[80:120, axis] = lo[axis] + L[axis] - rng.random(40) * 0.5
+    state = np.zeros(len(pos), np.int8); state[:80] = kernels.STUCK
+    f_dir, f_cell = _cells_vs_direct(pos, state, periodic, lo, L, nc)
+    assert np.allclose(f_cell, f_dir, rtol=1e-10, atol=1e-12)
+
+
+def test_collision_with_grain_stuck_on_upper_wall():
+    """An approaching grain must bounce off a grain stuck at x = hi (same cell bug in collide)."""
+    lo = np.full(3, -5.0); L = np.full(3, 10.0)
+    periodic = np.zeros(3, np.int64)
+    nc = np.full(3, 10, np.int64)
+    pos = np.array([[5.0, 0.0, 0.0], [4.2, 0.0, 0.0]])
+    vel = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    m = np.ones(2); rad = np.full(2, 0.5)
+    state = np.array([kernels.STUCK, kernels.ACTIVE], dtype=np.int8)
+    start, order = kernels.build_cells(pos, state, lo, L, nc, periodic)
+    n = kernels.collide(pos, vel, m, rad, state, 1.0, lo, L, periodic, nc, start, order, np.zeros((2, 3)))
+    assert n >= 0
+    assert vel[1, 0] < 0                         # reflected by the stuck grain

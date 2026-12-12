@@ -331,7 +331,7 @@ class Simulation:
     def compute_forces(self):
         if self.pair:
             if self.method == "cells":
-                start, order = kernels.build_cells(self.pos, self.state, self.lo, self.L, self.nc)
+                start, order = kernels.build_cells(self.pos, self.state, self.lo, self.L, self.nc, self.periodic)
                 kernels.pair_cells(self.pos, self.q, self.state, self.force, self.pe, self.kappa, self.rc,
                                    self.lo, self.L, self.periodic, self.nc, self.reach, start, order)
             else:
@@ -373,7 +373,7 @@ class Simulation:
         self.compute_forces()
         K.kick(self.vel, self.force, self.m, self.state, 0.5 * dt)
         if self.collisions:
-            start, order = K.build_cells(self.pos, self.state, self.lo, self.L, self.nc_coll)
+            start, order = K.build_cells(self.pos, self.state, self.lo, self.L, self.nc_coll, self.periodic)
             self.ncoll += K.collide(self.pos, self.vel, self.m, self.rad, self.state,
                                     self.cfg["collisions"]["restitution"], self.lo, self.L, self.periodic,
                                     self.nc_coll, start, order, self.dv)

@@ -21,13 +21,33 @@ BC_PERIODIC, BC_REFLECT, BC_ABSORB, BC_OPEN = 0, 1, 2, 3
 # ======================================================================
 # cell list
 # ======================================================================
+@njit(cache=True, inline="always")
+def cell_index(x, lo, L, n, periodic):
+    """Cell index of coordinate x along one axis with n cells.
+
+    Periodic axes wrap x into the box first. Non-periodic axes never wrap: a
+    grain exactly on (or just past) a wall goes into the edge cell next to that
+    wall, so the neighbour search, which does not cross a non-periodic seam,
+    still finds its neighbours (issue #32: x = hi used to wrap into cell 0).
+    """
+    s = (x - lo) / L
+    if periodic:
+        s = s - math.floor(s)
+    k = int(math.floor(s * n))
+    if k >= n:
+        k = n - 1
+    if k < 0:
+        k = 0
+    return k
+
+
 @njit(cache=True)
-def build_cells(pos, state, lo, L, nc):
+def build_cells(pos, state, lo, L, nc, periodic):
     """Counting sort of particles into cells. Returns (start, order).
 
     start has ncell+1 entries; particles of cell c are order[start[c]:start[c+1]].
-    Particles outside non-periodic boxes are clamped into the edge cells.
-    Removed particles are left out.
+    Coordinates wrap on periodic axes and are clamped into the edge cells on
+    non-periodic ones. Removed particles are left out.
     """
     n = pos.shape[0]
     ncell = nc[0] * nc[1] * nc[2]
@@ -37,17 +57,10 @@ def build_cells(pos, state, lo, L, nc):
         if state[i] == REMOVED:
             cid[i] = -1
             continue
-        c3 = np.empty(3, np.int64)
-        for d in range(3):
-            s = (pos[i, d] - lo[d]) / L[d]
-            s = s - math.floor(s) if s >= 1.0 or s < 0.0 else s
-            k = int(s * nc[d])
-            if k >= nc[d]:
-                k = nc[d] - 1
-            if k < 0:
-                k = 0
-            c3[d] = k
-        c = (c3[0] * nc[1] + c3[1]) * nc[2] + c3[2]
+        cx = cell_index(pos[i, 0], lo[0], L[0], nc[0], periodic[0])
+        cy = cell_index(pos[i, 1], lo[1], L[1], nc[1], periodic[1])
+        cz = cell_index(pos[i, 2], lo[2], L[2], nc[2], periodic[2])
+        c = (cx * nc[1] + cy) * nc[2] + cz
         cid[i] = c
         counts[c + 1] += 1
     for c in range(ncell):
@@ -132,11 +145,7 @@ def _pair_sorted(ps, qs, order, force, pe, kappa, rc, lo, L, periodic, nc, reach
             zi = ps[pi, 2]
             c = np.empty(3, np.int64)
             for d in range(3):
-                s = (ps[pi, d] - lo[d]) / L[d]
-                if s >= 1.0 or s < 0.0:
-                    s = s - math.floor(s)
-                k = int(s * nc[d])
-                c[d] = min(max(k, 0), nc[d] - 1)
+                c[d] = cell_index(ps[pi, d], lo[d], L[d], nc[d], periodic[d])
             w = 2 * reach + 1
             ax = np.empty(max(w, nc[0]), np.int64)
             ay = np.empty(max(w, nc[1]), np.int64)
@@ -638,10 +647,7 @@ def collide(pos, vel, m, rad, state, rest, lo, L, periodic, nc, start, order, dv
             continue
         c = np.empty(3, np.int64)
         for d in range(3):
-            s = (pos[i, d] - lo[d]) / L[d]
-            if s >= 1.0 or s < 0.0:
-                s = s - math.floor(s)
-            c[d] = min(max(int(s * nc[d]), 0), nc[d] - 1)
+            c[d] = cell_index(pos[i, d], lo[d], L[d], nc[d], periodic[d])
         ax = np.empty(max(3, nc[0]), np.int64)
         ay = np.empty(max(3, nc[1]), np.int64)
         az = np.empty(max(3, nc[2]), np.int64)
